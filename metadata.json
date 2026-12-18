@@ -1,0 +1,6 @@
+{
+  "name": "THE LAST SIGNAL",
+  "description": "Cinematic 3D third-person cooperative sci-fi survival horror adventure following Arin and Mote through a machine-ruled world of 2189 toward the EIDOLON Signal Core.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

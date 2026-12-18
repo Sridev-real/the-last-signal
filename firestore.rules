@@ -1,0 +1,239 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything unless explicitly allowed
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidRoomCode(code) {
+      return code is string && code.size() >= 4 && code.size() <= 12 && code.matches('^[A-Z0-9]+$');
+    }
+
+    function isValidRole(role) {
+      return role in ['arin', 'mote'];
+    }
+
+    function isValidRoomStatus(status) {
+      return status in ['lobby', 'playing', 'ended'];
+    }
+
+    function isValidStringList(arr, maxLen) {
+      return arr is list && arr.size() <= maxLen && (arr.size() == 0 || arr[0] is string);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.uid == userId
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 48
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoom(data, roomId) {
+      return data.keys().hasAll([
+          'roomId', 'hostUid', 'hostName', 'hostRole',
+          'guestUid', 'guestName', 'guestRole',
+          'status', 'chapterId', 'checkpointId',
+          'completedFlags', 'keysCollected', 'recordingsFound',
+          'podsRescued', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'roomId', 'hostUid', 'hostName', 'hostRole',
+          'guestUid', 'guestName', 'guestRole',
+          'status', 'chapterId', 'checkpointId',
+          'completedFlags', 'keysCollected', 'recordingsFound',
+          'podsRescued', 'createdAt', 'updatedAt'
+        ])
+        && data.roomId == roomId
+        && isValidRoomCode(data.roomId)
+        && isValidId(data.hostUid)
+        && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 48
+        && isValidRole(data.hostRole)
+        && data.guestUid is string && data.guestUid.size() <= 128
+        && data.guestName is string && data.guestName.size() <= 48
+        && isValidRole(data.guestRole)
+        && data.hostRole != data.guestRole
+        && isValidRoomStatus(data.status)
+        && data.chapterId is number && data.chapterId >= 1 && data.chapterId <= 7
+        && data.checkpointId is string && data.checkpointId.size() >= 1 && data.checkpointId.size() <= 32
+        && isValidStringList(data.completedFlags, 40)
+        && isValidStringList(data.keysCollected, 10)
+        && isValidStringList(data.recordingsFound, 20)
+        && data.podsRescued is number && data.podsRescued >= 0 && data.podsRescued <= 20
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPlayerSync(data, roleId) {
+      return data.keys().hasAll([
+          'uid', 'role', 'x', 'y', 'z', 'yaw', 'anim',
+          'crouching', 'lampActive', 'battery', 'health', 'online', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'role', 'x', 'y', 'z', 'yaw', 'anim',
+          'crouching', 'lampActive', 'battery', 'health', 'online', 'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.role == roleId
+        && isValidRole(data.role)
+        && data.x is number && data.y is number && data.z is number && data.yaw is number
+        && data.anim is string && data.anim.size() >= 1 && data.anim.size() <= 24
+        && data.crouching is bool
+        && data.lampActive is bool
+        && data.battery is number && data.battery >= 0 && data.battery <= 100
+        && data.health is number && data.health >= 0 && data.health <= 100
+        && data.online is bool
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidEnemySync(data) {
+      return data.keys().hasAll(['hostUid', 'enemyStates', 'updatedAt'])
+        && data.keys().hasOnly(['hostUid', 'enemyStates', 'updatedAt'])
+        && isValidId(data.hostUid)
+        && isValidStringList(data.enemyStates, 12)
+        && data.updatedAt is timestamp;
+    }
+
+    function roomExists(roomId) {
+      return exists(/databases/$(database)/documents/rooms/$(roomId));
+    }
+
+    function roomDoc(roomId) {
+      return get(/databases/$(database)/documents/rooms/$(roomId)).data;
+    }
+
+    function isRoomMember(roomId) {
+      return roomExists(roomId) && (roomDoc(roomId).hostUid == request.auth.uid || roomDoc(roomId).guestUid == request.auth.uid);
+    }
+
+    // Users collection: strict owner-only access
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+      allow create: if isSignedIn() && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn() && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Co-op Rooms collection
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidRoomCode(roomId)
+        && (existing().hostUid == request.auth.uid
+            || existing().guestUid == request.auth.uid
+            || existing().guestUid == '');
+
+      allow list: if isSignedIn()
+        && (resource.data.hostUid == request.auth.uid || resource.data.guestUid == request.auth.uid);
+
+      allow create: if isSignedIn() && isValidRoomCode(roomId)
+        && isValidRoom(incoming(), roomId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().guestUid == ''
+        && incoming().status == 'lobby'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isSignedIn() && isValidRoomCode(roomId)
+        && isValidRoom(incoming(), roomId)
+        && existing().status != 'ended'
+        && incoming().roomId == existing().roomId
+        && incoming().hostUid == existing().hostUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Guest joins open lobby slot
+          (existing().guestUid == ''
+            && existing().status == 'lobby'
+            && incoming().guestUid == request.auth.uid
+            && incoming().guestName.size() >= 1
+            && incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'guestName', 'updatedAt']))
+          ||
+          // Action 2: Guest leaves room cleanly
+          (existing().guestUid == request.auth.uid
+            && incoming().guestUid == ''
+            && incoming().guestName == ''
+            && incoming().diff(existing()).affectedKeys().hasOnly(['guestUid', 'guestName', 'updatedAt']))
+          ||
+          // Action 3: Host updates roles, mission progression, flags, or ends session
+          (existing().hostUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'hostRole', 'guestRole', 'status', 'chapterId', 'checkpointId',
+              'completedFlags', 'keysCollected', 'recordingsFound', 'podsRescued', 'updatedAt'
+            ]))
+          ||
+          // Action 4: Guest appends puzzle flag progress during active gameplay
+          (existing().guestUid == request.auth.uid
+            && existing().status == 'playing'
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'completedFlags', 'recordingsFound', 'updatedAt'
+            ]))
+        );
+
+      allow delete: if isSignedIn() && isValidRoomCode(roomId)
+        && existing().hostUid == request.auth.uid;
+
+      // Player transform / animation subcollection
+      match /players/{roleId} {
+        allow get, list: if isSignedIn() && isValidRoomCode(roomId) && isRoomMember(roomId);
+        allow create: if isSignedIn() && isValidRoomCode(roomId) && isValidRole(roleId)
+          && isValidPlayerSync(incoming(), roleId)
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && isRoomMember(roomId);
+        allow update: if isSignedIn() && isValidRoomCode(roomId) && isValidRole(roleId)
+          && isValidPlayerSync(incoming(), roleId)
+          && incoming().uid == request.auth.uid
+          && incoming().uid == existing().uid
+          && incoming().role == existing().role
+          && incoming().updatedAt == request.time
+          && isRoomMember(roomId)
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'x', 'y', 'z', 'yaw', 'anim', 'crouching', 'lampActive', 'battery', 'health', 'online', 'updatedAt'
+          ]);
+        allow delete: if false;
+      }
+
+      // Host-authoritative enemy snapshot subcollection
+      match /sync/{syncDocId} {
+        allow get, list: if isSignedIn() && isValidRoomCode(roomId) && isRoomMember(roomId);
+        allow create, update: if isSignedIn() && isValidRoomCode(roomId) && isValidId(syncDocId)
+          && isValidEnemySync(incoming())
+          && incoming().hostUid == request.auth.uid
+          && incoming().updatedAt == request.time
+          && roomExists(roomId)
+          && roomDoc(roomId).hostUid == request.auth.uid;
+        allow delete: if false;
+      }
+    }
+  }
+}

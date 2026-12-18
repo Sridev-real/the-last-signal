@@ -1,0 +1,213 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated player profile for THE LAST SIGNAL co-op sessions.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "CoopRoom": {
+      "title": "CoopRoom",
+      "description": "Host-authoritative 2-player cooperative lobby and mission progression document.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$"
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48
+        },
+        "hostRole": {
+          "type": "string",
+          "enum": ["arin", "mote"]
+        },
+        "guestUid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "guestName": {
+          "type": "string",
+          "maxLength": 48
+        },
+        "guestRole": {
+          "type": "string",
+          "enum": ["arin", "mote"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["lobby", "playing", "ended"]
+        },
+        "chapterId": {
+          "type": "number"
+        },
+        "checkpointId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "completedFlags": {
+          "type": "array",
+          "description": "List of completed puzzle/door flags (max 40)."
+        },
+        "keysCollected": {
+          "type": "array",
+          "description": "Collected key names (max 10)."
+        },
+        "recordingsFound": {
+          "type": "array",
+          "description": "Unlocked log IDs (max 20)."
+        },
+        "podsRescued": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "roomId",
+        "hostUid",
+        "hostName",
+        "hostRole",
+        "guestUid",
+        "guestName",
+        "guestRole",
+        "status",
+        "chapterId",
+        "checkpointId",
+        "completedFlags",
+        "keysCollected",
+        "recordingsFound",
+        "podsRescued",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlayerSync": {
+      "title": "PlayerSync",
+      "description": "Per-role live 3D transform, animation, and status inside a co-op room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["arin", "mote"]
+        },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "z": { "type": "number" },
+        "yaw": { "type": "number" },
+        "anim": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 24
+        },
+        "crouching": { "type": "boolean" },
+        "lampActive": { "type": "boolean" },
+        "battery": { "type": "number" },
+        "health": { "type": "number" },
+        "online": { "type": "boolean" },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "role",
+        "x",
+        "y",
+        "z",
+        "yaw",
+        "anim",
+        "crouching",
+        "lampActive",
+        "battery",
+        "health",
+        "online",
+        "updatedAt"
+      ]
+    },
+    "EnemySync": {
+      "title": "EnemySync",
+      "description": "Host-authoritative enemy awareness & position snapshot for a room.",
+      "type": "object",
+      "properties": {
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "enemyStates": {
+          "type": "array",
+          "description": "Bounded list (max 12) of encoded enemy snapshots."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["hostUid", "enemyStates", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private player profile keyed by Firebase Auth UID."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/CoopRoom" },
+      "description": "Two-player cooperative room metadata and host-authoritative progression."
+    },
+    "/rooms/{roomId}/players/{roleId}": {
+      "schema": { "$ref": "#/entities/PlayerSync" },
+      "description": "Live transform and animation sync for arin or mote role."
+    },
+    "/rooms/{roomId}/sync/{syncDocId}": {
+      "schema": { "$ref": "#/entities/EnemySync" },
+      "description": "Host-authoritative enemy AI snapshot document."
+    }
+  }
+}
